@@ -1,0 +1,995 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  /* 输入法合成时 Chromium 会尝试把聚焦的隐藏 textarea 光标滚动进可视区；
+     clip 与 hidden 一样裁切，但禁止一切滚动（包括程序性滚动），
+     避免整页内容被拖偏。 */
+  overflow: clip;
+}
+
+body {
+  color: #d8d8d8;
+  background: transparent;
+  font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  font-size: 13px;
+}
+
+button {
+  font: inherit;
+}
+
+.app-shell {
+  display: grid;
+  position: relative;
+  grid-template-columns: 280px 4px minmax(0, 1fr);
+  /* 行高必须钉死在容器高度：否则行按内容（xterm 渲染像素）撑高，
+     最大化放大行列数后还原，内容需求只增不减 → 行高自锁、终端底部被裁。 */
+  grid-template-rows: minmax(0, 1fr);
+  height: 100vh;
+  background: rgb(12 12 12 / var(--window-opacity, 0.85));
+}
+
+.app-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: var(--background-image, none);
+  background-position: center;
+  background-size: cover;
+  opacity: var(--background-opacity, 0.35);
+  pointer-events: none;
+}
+
+.app-shell > * {
+  position: relative;
+  z-index: 1;
+}
+
+.sidebar {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  background: rgb(255 255 255 / 4%);
+}
+
+.sidebar-resizer {
+  background: transparent;
+  border-left: 1px solid rgb(255 255 255 / 12%);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sidebar-resizer:hover,
+.sidebar-resizer:active {
+  background: #4cc2ff;
+  border-left-color: #4cc2ff;
+}
+
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 42px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
+  color: #e5e5e5;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.header-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: #c6c6c6;
+  background: transparent;
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  color: #ffffff;
+  background: rgb(255 255 255 / 10%);
+}
+
+.icon-button.danger:hover {
+  color: #ff8a8a;
+  background: #3d2424;
+}
+
+.tree-scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 8px 6px 12px;
+}
+
+.tree-scroll::-webkit-scrollbar,
+.tree-children::-webkit-scrollbar {
+  width: 8px;
+}
+
+.tree-scroll::-webkit-scrollbar-thumb,
+.tree-children::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 12%);
+  border-radius: 4px;
+}
+
+.drop-root {
+  outline: 1px dashed #4cc2ff;
+  outline-offset: -3px;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-width: 0;
+  padding-right: 6px;
+  border-radius: 4px;
+  color: #cfcfcf;
+  cursor: pointer;
+  position: relative;
+  user-select: none;
+}
+
+.tree-row:hover {
+  background: rgb(255 255 255 / 7%);
+}
+
+.tree-row.selected {
+  background: rgb(18 59 81 / 65%);
+  color: #ffffff;
+}
+
+.tree-row.dragging {
+  opacity: 0.45;
+}
+
+.tree-row.drop-before {
+  box-shadow: inset 0 2px 0 #4cc2ff;
+}
+
+.tree-row.drop-after {
+  box-shadow: inset 0 -2px 0 #4cc2ff;
+}
+
+.tree-row.drop-inside {
+  box-shadow: inset 0 0 0 1px #4cc2ff;
+  background: rgb(25 55 70 / 55%);
+}
+
+.chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #9a9a9a;
+  cursor: pointer;
+}
+
+.tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-shell {
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 12%);
+  color: #9adcff;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid #4cc2ff;
+  border-radius: 3px;
+  color: #ffffff;
+  background: rgb(0 0 0 / 40%);
+}
+
+.tree-context-menu {
+  position: fixed;
+  min-width: 168px;
+  padding: 4px;
+  border: 1px solid #3c3c3c;
+  border-radius: 5px;
+  background: #242424;
+  box-shadow: 0 14px 34px rgb(0 0 0 / 45%);
+  z-index: 120;
+}
+
+.tree-context-menu button {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+  height: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 4px;
+  color: #d5d5d5;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tree-context-menu button svg {
+  justify-self: center;
+}
+
+.tree-context-menu button:hover {
+  color: #ffffff;
+  background: #353535;
+}
+
+.tree-context-menu .danger-item:hover {
+  color: #ff8a8a;
+  background: #3d2424;
+}
+
+.tree-context-menu .menu-separator {
+  height: 1px;
+  margin: 4px 5px;
+  background: #3d3d3d;
+}
+
+.context-menu {
+  position: fixed;
+  min-width: 172px;
+  padding: 4px;
+  border: 1px solid #3c3c3c;
+  border-radius: 5px;
+  background: #242424;
+  box-shadow: 0 14px 34px rgb(0 0 0 / 45%);
+  z-index: 120;
+}
+
+.context-menu button {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+  height: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 4px;
+  color: #d5d5d5;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.context-menu button svg {
+  justify-self: center;
+}
+
+.context-menu button:hover:not(:disabled) {
+  color: #ffffff;
+  background: #353535;
+}
+
+.context-menu button:disabled {
+  color: #6f6f6f;
+  cursor: default;
+}
+
+.context-menu .danger-item:hover:not(:disabled) {
+  color: #ff8a8a;
+  background: #3d2424;
+}
+
+.context-menu .menu-separator {
+  height: 1px;
+  margin: 4px 5px;
+  background: #3d3d3d;
+}
+
+.tree-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 10px;
+}
+
+.empty-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  color: #757575;
+}
+
+.empty-group.drop-inside {
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #4cc2ff;
+  color: #d8f3ff;
+}
+
+.main-area {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.tab-bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: 40px;
+  padding: 0 7px 0 7px;
+  background: rgb(255 255 255 / 3%);
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
+}
+
+.tab-list {
+  display: flex;
+  min-width: 0;
+  /* 只缩不伸：新增按钮紧跟 tab 排列（浏览器式），剩余空间留给窗口拖动区 */
+  flex: 0 1 auto;
+  gap: 2px;
+  overflow-x: auto;
+  padding-top: 5px;
+}
+
+.tab-list::-webkit-scrollbar {
+  height: 6px;
+}
+
+.tab-list::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 12%);
+  border-radius: 3px;
+}
+
+.terminal-tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  min-width: 128px;
+  max-width: 220px;
+  padding: 0 7px 0 10px;
+  border-radius: 5px 5px 0 0;
+  background: rgb(255 255 255 / 6%);
+  color: #a8a8a8;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.terminal-tab:hover {
+  background: rgb(255 255 255 / 9%);
+  color: #dfdfdf;
+}
+
+.terminal-tab.active {
+  background: rgb(255 255 255 / 12%);
+  color: #ffffff;
+  box-shadow: inset 0 2px 0 #4cc2ff;
+}
+
+.terminal-tab.dragging {
+  opacity: 0.45;
+}
+
+.terminal-tab.drop-before {
+  box-shadow: inset 2px 0 0 #4cc2ff;
+}
+
+.terminal-tab.drop-after {
+  box-shadow: inset -2px 0 0 #4cc2ff;
+}
+
+.tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-title-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid #4cc2ff;
+  border-radius: 3px;
+  color: #ffffff;
+  background: rgb(0 0 0 / 40%);
+}
+
+.tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  color: #9d9d9d;
+  background: transparent;
+  cursor: pointer;
+}
+
+.terminal-tab:hover .tab-close,
+.terminal-tab.active .tab-close {
+  color: #ffffff;
+}
+
+.tab-close:hover {
+  background: rgb(255 255 255 / 15%);
+  color: #ffffff;
+}
+
+.new-tab-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 2px;
+  border: 0;
+  border-radius: 4px;
+  color: #d0d0d0;
+  background: rgb(255 255 255 / 8%);
+  cursor: pointer;
+}
+
+.new-tab-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 8px;
+}
+
+.new-tab-group .dropdown-toggle {
+  width: 22px;
+}
+
+.new-tab-group.open .new-tab-button {
+  color: #ffffff;
+  background: rgb(255 255 255 / 12%);
+}
+
+.new-tab-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 154px;
+  padding: 4px;
+  border: 1px solid #3c3c3c;
+  border-radius: 5px;
+  background: #242424;
+  box-shadow: 0 14px 34px rgb(0 0 0 / 45%);
+  z-index: 80;
+}
+
+.new-tab-menu button {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+  height: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 4px;
+  color: #d5d5d5;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.new-tab-menu .settings-item {
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+
+.new-tab-menu .settings-item svg {
+  justify-self: center;
+}
+
+.new-tab-menu .menu-separator {
+  height: 1px;
+  margin: 4px 5px;
+  background: #3d3d3d;
+}
+
+.new-tab-menu button:hover {
+  color: #ffffff;
+  background: #353535;
+}
+
+.new-tab-menu .menu-shell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  border-radius: 3px;
+  color: #9adcff;
+  background: #333333;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.new-tab-button:hover {
+  color: #ffffff;
+  background: rgb(255 255 255 / 12%);
+}
+
+.terminal-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  /* 输入法合成期间 xterm 会把 helper textarea 按合成文本宽度放在光标处。
+     Chromium 会把聚焦 textarea 的光标自动滚动进可视区，从而拖偏整个页面；
+     overflow: clip 与 hidden 一样裁切，但禁止一切滚动（包括程序性滚动）。 */
+  overflow: clip;
+  background: transparent;
+}
+
+.pane {
+  height: 100%;
+}
+
+.pane.hidden {
+  display: none;
+}
+
+.terminal-pane {
+  height: 100%;
+  min-height: 0;
+  outline: none;
+}
+
+.terminal-pane .xterm {
+  height: 100%;
+}
+
+/* xterm sets the viewport background through an inline style. The override is
+   needed so the window background can show through the terminal surface. */
+.terminal-pane .xterm-viewport {
+  background-color: transparent !important;
+}
+
+/* 替换 Chromium/Windows 默认滚动条：半透明细滑块，和透明窗口、深色主题保持一致。 */
+.terminal-pane .xterm-viewport::-webkit-scrollbar {
+  width: 10px;
+}
+
+.terminal-pane .xterm-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.terminal-pane .xterm-viewport::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 16%);
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background-clip: padding-box;
+}
+
+.terminal-pane .xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 32%);
+  background-clip: padding-box;
+}
+
+.terminal-pane .xterm-screen,
+.terminal-pane .xterm-rows {
+  background-color: transparent;
+}
+
+.empty-terminal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: #919191;
+}
+
+.empty-terminal h1 {
+  margin: 0;
+  color: #d0d0d0;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.primary-button,
+.secondary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  min-width: 72px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.primary-button {
+  border-color: #23688f;
+  color: #ffffff;
+  background: #146c94;
+}
+
+.primary-button:hover {
+  background: #177ca9;
+}
+
+.primary-button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.secondary-button {
+  border-color: #3f3f3f;
+  color: #d0d0d0;
+  background: rgb(255 255 255 / 8%);
+}
+
+.secondary-button:hover {
+  color: #ffffff;
+  background: rgb(255 255 255 / 12%);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 62%);
+  z-index: 100;
+}
+
+.modal {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(500px, calc(100vw - 40px));
+  padding: 16px;
+  border: 1px solid #3c3c3c;
+  border-radius: 6px;
+  background: #202020;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 55%);
+}
+
+.settings-modal {
+  width: min(560px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 2px;
+}
+
+.settings-section h3 {
+  margin: 0;
+  color: #f0f0f0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settings-number-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  color: #d8d8d8;
+  cursor: pointer;
+}
+
+.checkbox-row input {
+  width: 15px;
+  height: 15px;
+  accent-color: #4cc2ff;
+}
+
+.shell-path-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.modal-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: #f0f0f0;
+  font-size: 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field > span {
+  color: #a5a5a5;
+}
+
+.field input {
+  height: 32px;
+  min-width: 0;
+  padding: 0 9px;
+  border: 1px solid #3d3d3d;
+  border-radius: 4px;
+  color: #eeeeee;
+  background: #151515;
+}
+
+.field input:focus {
+  border-color: #4cc2ff;
+  outline: none;
+}
+
+.path-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  gap: 7px;
+}
+
+.path-row .icon-button {
+  height: 32px;
+  border: 1px solid #3d3d3d;
+  background: #2b2b2b;
+}
+
+.background-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px 32px;
+  gap: 7px;
+}
+
+.background-row .icon-button {
+  height: 32px;
+  border: 1px solid #3d3d3d;
+  background: #2b2b2b;
+}
+
+.background-row .icon-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.background-preview {
+  height: 110px;
+  border: 1px solid #3d3d3d;
+  border-radius: 4px;
+  background-position: center;
+  background-size: cover;
+}
+
+.slider-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+  color: #d8d8d8;
+}
+
+.slider-row input {
+  width: 100%;
+  accent-color: #4cc2ff;
+}
+
+.slider-row .slider-value {
+  color: #a5a5a5;
+  text-align: right;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.segmented button {
+  height: 32px;
+  border: 1px solid #3d3d3d;
+  border-radius: 4px;
+  color: #c5c5c5;
+  background: #1a1a1a;
+  cursor: pointer;
+}
+
+.segmented button.selected {
+  border-color: #4cc2ff;
+  color: #ffffff;
+  background: #17394b;
+}
+
+.form-error {
+  margin: 0;
+  color: #ff9d9d;
+}
+
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.toast {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  max-width: min(430px, calc(100vw - 28px));
+  padding: 10px 12px;
+  border: 1px solid #6c3131;
+  border-radius: 4px;
+  color: #ffcaca;
+  background: #332020;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 35%);
+  z-index: 200;
+}
+
+/* 自定义标题栏（无边框窗口）：拖拽空白区 + 窗口控制按钮 */
+.tab-bar {
+  user-select: none;
+}
+
+.tab-bar-spacer {
+  flex: 1 1 auto;
+  align-self: stretch;
+}
+
+.window-controls {
+  display: flex;
+  align-self: stretch;
+  margin-right: -7px;
+}
+
+.window-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+  border: 0;
+  color: #c6c6c6;
+  background: transparent;
+  cursor: pointer;
+}
+
+.window-control:hover {
+  color: #ffffff;
+  background: rgb(255 255 255 / 10%);
+}
+
+.window-control.close:hover {
+  color: #ffffff;
+  background: #e81123;
+}
+
+/* 无边框窗口的边缘缩放热区：透明、置顶，最大化时不渲染（见 App.tsx） */
+.resize-grip {
+  position: fixed;
+  z-index: 400;
+  touch-action: none;
+}
+
+.grip-n {
+  top: 0;
+  right: 10px;
+  left: 10px;
+  height: 4px;
+  cursor: ns-resize;
+}
+
+.grip-s {
+  right: 10px;
+  bottom: 0;
+  left: 10px;
+  height: 4px;
+  cursor: ns-resize;
+}
+
+.grip-e {
+  top: 10px;
+  right: 0;
+  bottom: 10px;
+  width: 4px;
+  cursor: ew-resize;
+}
+
+.grip-w {
+  top: 10px;
+  bottom: 0;
+  left: 0;
+  width: 4px;
+  cursor: ew-resize;
+}
+
+.grip-ne {
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  cursor: nesw-resize;
+}
+
+.grip-nw {
+  top: 0;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  cursor: nwse-resize;
+}
+
+.grip-se {
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  cursor: nwse-resize;
+}
+
+.grip-sw {
+  bottom: 0;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  cursor: nesw-resize;
+}

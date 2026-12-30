@@ -1,0 +1,16 @@
+identifier = "default"
+description = "Main window permissions"
+windows = ["main"]
+permissions = [
+  "core:default",
+  "dialog:allow-open",
+  # 自定义标题栏：窗口控制按钮与拖拽区域（双击切最大化）
+  "core:window:allow-minimize",
+  "core:window:allow-toggle-maximize",
+  "core:window:allow-close",
+  "core:window:allow-is-maximized",
+  "core:window:allow-start-dragging",
+  "core:window:allow-internal-toggle-maximize",
+  # 无边框窗口的边缘缩放热区
+  "core:window:allow-start-resize-dragging"
+]

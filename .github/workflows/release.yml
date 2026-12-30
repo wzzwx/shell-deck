@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Verify release version
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          $tagVersion = $env:RELEASE_TAG.TrimStart("v")
+          $packageVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tauriVersion = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargoLine = Get-Content src-tauri/Cargo.toml |
+            Where-Object { $_ -match '^version\s*=\s*"([^"]+)"' } |
+            Select-Object -First 1
+          if (-not $cargoLine -or $cargoLine -notmatch '^version\s*=\s*"([^"]+)"') {
+            throw "Unable to read version from src-tauri/Cargo.toml"
+          }
+          $cargoVersion = $Matches[1]
+          $mismatch = @($packageVersion, $tauriVersion, $cargoVersion) |
+            Where-Object { $_ -ne $tagVersion }
+          if ($mismatch) {
+            throw "Tag v$tagVersion does not match package=$packageVersion tauri=$tauriVersion cargo=$cargoVersion"
+          }
+
+      - name: Run frontend tests
+        run: bun test
+
+      - name: Run Rust tests
+        run: cargo test --lib --manifest-path src-tauri/Cargo.toml
+
+      - name: Build and publish Tauri app
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "ShellDeck ${{ github.ref_name }}"
+          releaseBody: "See the release assets to download and install this version."
+          releaseDraft: true
+          prerelease: false
+          args: ""
